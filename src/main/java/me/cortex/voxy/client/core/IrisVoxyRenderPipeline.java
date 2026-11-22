@@ -15,6 +15,7 @@ import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL30;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 
@@ -35,6 +36,8 @@ public class IrisVoxyRenderPipeline extends AbstractRenderPipeline {
     private final FullscreenBlit shaderDepthHackFixTransformBlit;
 
     private final GlBuffer shaderUniforms;
+    private int[] boundOpaqueTargets;
+    private int[] boundTranslucentTargets;
 
     public IrisVoxyRenderPipeline(RenderProperties properties, IrisVoxyRenderPipelineData data, AsyncNodeManager nodeManager, NodeCleaner nodeCleaner, HierarchicalOcclusionTraverser traversal, BooleanSupplier frexSupplier) {
         super(properties, nodeManager, nodeCleaner, traversal, frexSupplier, data.shouldDeferTranslucency());
@@ -45,24 +48,7 @@ public class IrisVoxyRenderPipeline extends AbstractRenderPipeline {
         this.data.thePipeline = this;
 
         //Bind the drawbuffers
-        var oDT = this.data.opaqueDrawTargets;
-        int[] binding = new int[oDT.length];
-        for (int i = 0; i < oDT.length; i++) {
-            binding[i] = GL30.GL_COLOR_ATTACHMENT0+i;
-            glNamedFramebufferTexture(this.fb.framebuffer.id, GL30.GL_COLOR_ATTACHMENT0+i, oDT[i], 0);
-        }
-        glNamedFramebufferDrawBuffers(this.fb.framebuffer.id, binding);
-
-        var tDT = this.data.translucentDrawTargets;
-        binding = new int[tDT.length];
-        for (int i = 0; i < tDT.length; i++) {
-            binding[i] = GL30.GL_COLOR_ATTACHMENT0+i;
-            glNamedFramebufferTexture(this.fbTranslucent.framebuffer.id, GL30.GL_COLOR_ATTACHMENT0+i, tDT[i], 0);
-        }
-        glNamedFramebufferDrawBuffers(this.fbTranslucent.framebuffer.id, binding);
-
-        this.fb.framebuffer.verify();
-        this.fbTranslucent.framebuffer.verify();
+        this.bindDrawTargets(true);
 
         if (data.getUniforms() != null) {
             this.shaderUniforms = new GlBuffer(data.getUniforms().size());
@@ -116,10 +102,37 @@ public class IrisVoxyRenderPipeline extends AbstractRenderPipeline {
         }
     }
 
+    private void bindDrawTargets(boolean force) {
+        int[] oDT = this.data.resolveOpaqueDrawTargets();
+        if (force || !Arrays.equals(oDT, this.boundOpaqueTargets)) {
+            int[] binding = new int[oDT.length];
+            for (int i = 0; i < oDT.length; i++) {
+                binding[i] = GL30.GL_COLOR_ATTACHMENT0 + i;
+                glNamedFramebufferTexture(this.fb.framebuffer.id, GL30.GL_COLOR_ATTACHMENT0 + i, oDT[i], 0);
+            }
+            glNamedFramebufferDrawBuffers(this.fb.framebuffer.id, binding);
+            this.fb.framebuffer.verify();
+            this.boundOpaqueTargets = oDT;
+        }
+
+        int[] tDT = this.data.resolveTranslucentDrawTargets();
+        if (force || !Arrays.equals(tDT, this.boundTranslucentTargets)) {
+            int[] binding = new int[tDT.length];
+            for (int i = 0; i < tDT.length; i++) {
+                binding[i] = GL30.GL_COLOR_ATTACHMENT0 + i;
+                glNamedFramebufferTexture(this.fbTranslucent.framebuffer.id, GL30.GL_COLOR_ATTACHMENT0 + i, tDT[i], 0);
+            }
+            glNamedFramebufferDrawBuffers(this.fbTranslucent.framebuffer.id, binding);
+            this.fbTranslucent.framebuffer.verify();
+            this.boundTranslucentTargets = tDT;
+        }
+    }
+
     @Override
     protected int setup(Viewport<?> viewport, int sourceDepthTexture, int srcWidth, int srcHeight) {
         this.fb.resize(viewport.width, viewport.height);
         this.fbTranslucent.resize(viewport.width, viewport.height);
+        this.bindDrawTargets(false);
 
         if (false) {//TODO: only do this if shader specifies
             //Clear the colour component
