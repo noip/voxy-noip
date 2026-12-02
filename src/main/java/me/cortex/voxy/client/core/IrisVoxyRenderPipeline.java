@@ -1,5 +1,6 @@
 package me.cortex.voxy.client.core;
 
+import com.mojang.renderpearl.backend.opengl.GlTextureView;
 import me.cortex.voxy.client.core.gl.GlBuffer;
 import me.cortex.voxy.client.core.model.ModelBakerySubsystem;
 import me.cortex.voxy.client.core.rendering.Viewport;
@@ -15,7 +16,6 @@ import net.irisshaders.iris.shaderpack.materialmap.WorldRenderingSettings;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL30;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 
@@ -36,8 +36,8 @@ public class IrisVoxyRenderPipeline extends AbstractRenderPipeline {
     private final FullscreenBlit shaderDepthHackFixTransformBlit;
 
     private final GlBuffer shaderUniforms;
-    private int[] boundOpaqueTargets;
-    private int[] boundTranslucentTargets;
+    private GlTextureView[] boundOpaqueTargets;
+    private GlTextureView[] boundTranslucentTargets;
 
     public IrisVoxyRenderPipeline(RenderProperties properties, IrisVoxyRenderPipelineData data, AsyncNodeManager nodeManager, NodeCleaner nodeCleaner, HierarchicalOcclusionTraverser traversal, BooleanSupplier frexSupplier) {
         super(properties, nodeManager, nodeCleaner, traversal, frexSupplier, data.shouldDeferTranslucency());
@@ -102,25 +102,37 @@ public class IrisVoxyRenderPipeline extends AbstractRenderPipeline {
         }
     }
 
+    private static boolean sameTextureViews(GlTextureView[] a, GlTextureView[] b) {
+        if (a == null || b == null || a.length != b.length) {
+            return false;
+        }
+        for (int i = 0; i < a.length; i++) {
+            if (a[i] != b[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private void bindDrawTargets(boolean force) {
-        int[] oDT = this.data.resolveOpaqueDrawTargets();
-        if (force || !Arrays.equals(oDT, this.boundOpaqueTargets)) {
+        GlTextureView[] oDT = this.data.resolveOpaqueDrawTargetViews();
+        if (force || !sameTextureViews(oDT, this.boundOpaqueTargets)) {
             int[] binding = new int[oDT.length];
             for (int i = 0; i < oDT.length; i++) {
                 binding[i] = GL30.GL_COLOR_ATTACHMENT0 + i;
-                glNamedFramebufferTexture(this.fb.framebuffer.id, GL30.GL_COLOR_ATTACHMENT0 + i, oDT[i], 0);
+                glNamedFramebufferTexture(this.fb.framebuffer.id, GL30.GL_COLOR_ATTACHMENT0 + i, oDT[i].glId(), 0);
             }
             glNamedFramebufferDrawBuffers(this.fb.framebuffer.id, binding);
             this.fb.framebuffer.verify();
             this.boundOpaqueTargets = oDT;
         }
 
-        int[] tDT = this.data.resolveTranslucentDrawTargets();
-        if (force || !Arrays.equals(tDT, this.boundTranslucentTargets)) {
+        GlTextureView[] tDT = this.data.resolveTranslucentDrawTargetViews();
+        if (force || !sameTextureViews(tDT, this.boundTranslucentTargets)) {
             int[] binding = new int[tDT.length];
             for (int i = 0; i < tDT.length; i++) {
                 binding[i] = GL30.GL_COLOR_ATTACHMENT0 + i;
-                glNamedFramebufferTexture(this.fbTranslucent.framebuffer.id, GL30.GL_COLOR_ATTACHMENT0 + i, tDT[i], 0);
+                glNamedFramebufferTexture(this.fbTranslucent.framebuffer.id, GL30.GL_COLOR_ATTACHMENT0 + i, tDT[i].glId(), 0);
             }
             glNamedFramebufferDrawBuffers(this.fbTranslucent.framebuffer.id, binding);
             this.fbTranslucent.framebuffer.verify();
@@ -130,9 +142,9 @@ public class IrisVoxyRenderPipeline extends AbstractRenderPipeline {
 
     @Override
     protected int setup(Viewport<?> viewport, int sourceDepthTexture, int srcWidth, int srcHeight) {
-        this.fb.resize(viewport.width, viewport.height);
-        this.fbTranslucent.resize(viewport.width, viewport.height);
-        this.bindDrawTargets(false);
+        boolean resized = this.fb.resize(viewport.width, viewport.height);
+        resized |= this.fbTranslucent.resize(viewport.width, viewport.height);
+        this.bindDrawTargets(resized);
 
         if (false) {//TODO: only do this if shader specifies
             //Clear the colour component

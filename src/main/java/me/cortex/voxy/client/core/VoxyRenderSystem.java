@@ -45,6 +45,7 @@ import java.lang.ref.Cleaner;
 import java.util.Arrays;
 import java.util.List;
 
+import static org.lwjgl.opengl.ARBDirectStateAccess.glBindTextureUnit;
 import static org.lwjgl.opengl.ARBDirectStateAccess.glGetTextureLevelParameteri;
 import static org.lwjgl.opengl.GL11.glGetIntegerv;
 import static org.lwjgl.opengl.GL11C.*;
@@ -361,12 +362,13 @@ public class VoxyRenderSystem {
             GlStateManager._glBindVertexArray(0);//Clear binding
             glBindVertexArray(0);
 
-            GlStateManager._activeTexture(GlConst.GL_TEXTURE1);
-            for (int i = 0; i < 12; i++) {
+            for (int i = 0; i < 16; i++) {
+                glBindTextureUnit(i, 0);
                 GlStateManager._activeTexture(GlConst.GL_TEXTURE0+i);
                 GlStateManager._bindTexture(0);
                 glBindSampler(i, 0);
             }
+            GlStateManager._activeTexture(GlConst.GL_TEXTURE0);
 
             IrisUtil.clearIrisSamplers();//Thanks iris (sigh)
 

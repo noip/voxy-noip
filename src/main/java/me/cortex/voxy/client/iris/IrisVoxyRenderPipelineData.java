@@ -44,8 +44,8 @@ public class IrisVoxyRenderPipelineData {
     public IrisVoxyRenderPipeline thePipeline;
     public final int[] opaqueDrawTargets;
     public final int[] translucentDrawTargets;
-    private final Supplier<int[]> opaqueDrawTargetsSupplier;
-    private final Supplier<int[]> translucentDrawTargetsSupplier;
+    private final Supplier<GlTextureView[]> opaqueDrawTargetsSupplier;
+    private final Supplier<GlTextureView[]> translucentDrawTargetsSupplier;
     private final String opaquePatch;
     private final String translucentPatch;
     private final StructLayout uniforms;
@@ -60,11 +60,11 @@ public class IrisVoxyRenderPipelineData {
     public final boolean skipShaderDepthHackFix;
     public final boolean useDynamicFarPlane;
 
-    private IrisVoxyRenderPipelineData(IrisShaderPatch patch, Supplier<int[]> opaqueDrawTargetsSupplier, Supplier<int[]> translucentDrawTargetsSupplier, StructLayout uniformSet, Runnable blendingSetup, ImageSet imageSet, SSBOSet ssboSet) {
+    private IrisVoxyRenderPipelineData(IrisShaderPatch patch, Supplier<GlTextureView[]> opaqueDrawTargetsSupplier, Supplier<GlTextureView[]> translucentDrawTargetsSupplier, StructLayout uniformSet, Runnable blendingSetup, ImageSet imageSet, SSBOSet ssboSet) {
         this.opaqueDrawTargetsSupplier = opaqueDrawTargetsSupplier;
         this.translucentDrawTargetsSupplier = translucentDrawTargetsSupplier;
-        this.opaqueDrawTargets = opaqueDrawTargetsSupplier.get();
-        this.translucentDrawTargets = translucentDrawTargetsSupplier.get();
+        this.opaqueDrawTargets = toGlIds(opaqueDrawTargetsSupplier.get());
+        this.translucentDrawTargets = toGlIds(translucentDrawTargetsSupplier.get());
         this.opaquePatch = patch.getPatchOpaqueSource();
         this.translucentPatch = patch.getPatchTranslucentSource();
         this.uniforms = uniformSet;
@@ -80,12 +80,28 @@ public class IrisVoxyRenderPipelineData {
         this.useDynamicFarPlane = patch.useDynamicFarPlane();
     }
 
-    public int[] resolveOpaqueDrawTargets() {
+    public GlTextureView[] resolveOpaqueDrawTargetViews() {
         return this.opaqueDrawTargetsSupplier.get();
     }
 
-    public int[] resolveTranslucentDrawTargets() {
+    public GlTextureView[] resolveTranslucentDrawTargetViews() {
         return this.translucentDrawTargetsSupplier.get();
+    }
+
+    public int[] resolveOpaqueDrawTargets() {
+        return toGlIds(this.opaqueDrawTargetsSupplier.get());
+    }
+
+    public int[] resolveTranslucentDrawTargets() {
+        return toGlIds(this.translucentDrawTargetsSupplier.get());
+    }
+
+    private static int[] toGlIds(GlTextureView[] views) {
+        int[] ids = new int[views.length];
+        for (int i = 0; i < views.length; i++) {
+            ids[i] = views[i].glId();
+        }
+        return ids;
     }
 
     public SSBOSet getSsboSet() {
@@ -123,15 +139,15 @@ public class IrisVoxyRenderPipelineData {
         var opaqueTargets = patch.getOpqaueTargets();
         var translucentTargets = patch.getTranslucentTargets();
 
-        Supplier<int[]> opaqueDrawTargets = () -> getDrawBuffers(opaqueTargets, flippedAfterPrepare, renderTargets);
-        Supplier<int[]> translucentDrawTargets = () -> getDrawBuffers(translucentTargets, flippedAfterPrepare, renderTargets);
+        Supplier<GlTextureView[]> opaqueDrawTargets = () -> getDrawBuffers(opaqueTargets, flippedAfterPrepare, renderTargets);
+        Supplier<GlTextureView[]> translucentDrawTargets = () -> getDrawBuffers(translucentTargets, flippedAfterPrepare, renderTargets);
 
         //TODO: need to transform the string patch with the uniform decleration aswell as sampler declerations
         return new IrisVoxyRenderPipelineData(patch, opaqueDrawTargets, translucentDrawTargets, uniforms, patch.createBlendSetup(), imageSet, ssboSet);
     }
 
-    private static int[] getDrawBuffers(int[] targets, ImmutableSet<Integer> stageWritesToAlt, RenderTargets rt) {
-        int[] targetTextures = new int[targets.length];
+    private static GlTextureView[] getDrawBuffers(int[] targets, ImmutableSet<Integer> stageWritesToAlt, RenderTargets rt) {
+        GlTextureView[] targetTextures = new GlTextureView[targets.length];
         for (int i = 0; i < targets.length; i++) {
             RenderTarget target = rt.getOrCreate(targets[i]);
             boolean alt = stageWritesToAlt.contains(targets[i]);
@@ -139,7 +155,7 @@ public class IrisVoxyRenderPipelineData {
             if (!(view instanceof GlTextureView glView)) {
                 throw new IllegalStateException("Voxy requires OpenGL RenderTarget textures, got " + (view == null ? "null" : view.getClass().getName()));
             }
-            targetTextures[i] = glView.glId();
+            targetTextures[i] = glView;
         }
         return targetTextures;
     }
