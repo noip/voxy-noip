@@ -19,6 +19,7 @@ import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
@@ -358,6 +359,11 @@ public class IrisShaderPatch {
             patchData = GSON.fromJson(voxyPatchData, PatchGson.class);
             if (patchData == null) {
                 throw new IllegalStateException("Voxy patch json returned null, this is most likely due to malformed json file");
+            }
+            if (patchData.uniforms != null) {
+                patchData.uniforms = Arrays.stream(patchData.uniforms)
+                        .filter(name -> name != null && !name.isBlank())
+                        .toArray(String[]::new);
             }
 
             {//Inject data from the auxilery files if they are present
